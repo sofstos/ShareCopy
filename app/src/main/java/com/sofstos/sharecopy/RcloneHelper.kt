@@ -44,9 +44,27 @@ object RcloneHelper {
     private const val CALL_TIMEOUT_MS = 10 * 60_000L
 
     @Synchronized
-    private fun ensureInit() {
+    private fun ensureInit(context: Context) {
         if (!initialized) {
             Gomobile.rcloneInitialize()
+            val configDir = java.io.File(context.filesDir, "rclone")
+            configDir.mkdirs()
+            val configFile = java.io.File(configDir, "rclone.conf")
+            try {
+                val setPath = Gomobile.rcloneRPC(
+                    "config/setpath",
+                    JSONObject().put("path", configFile.absolutePath).toString()
+                )
+                Logger.log(
+                    context,
+                    "rclone",
+                    "config/setpath path=${configFile.absolutePath} status=${setPath.status} body=${setPath.output}"
+                )
+                val paths = Gomobile.rcloneRPC("config/paths", "{}")
+                Logger.log(context, "rclone", "config/paths status=${paths.status} body=${paths.output}")
+            } catch (e: Throwable) {
+                Logger.log(context, "rclone", "config/setpath exception=${e.message}")
+            }
             initialized = true
         }
     }
@@ -54,7 +72,7 @@ object RcloneHelper {
     data class RpcResult(val success: Boolean, val json: JSONObject?, val message: String)
 
     fun call(context: Context, method: String, params: JSONObject = JSONObject(), log: Boolean = true): RpcResult {
-        ensureInit()
+        ensureInit(context)
         return if (method.startsWith("config/")) {
             synchronized(configRpcLock) { callUnlocked(context, method, params, log) }
         } else {
@@ -127,6 +145,18 @@ object RcloneHelper {
     private fun paramsFingerprint(type: String, params: Map<String, String>): String =
         type + "|" + params.entries.sortedBy { it.key }.joinToString(";") { "${it.key}=${it.value}" }
 
+    /** Диагностирует, куда librclone действительно сохраняет конфигурацию, не раскрывая секреты remote. */
+    private fun logConfigPersistence(context: Context, reason: String) {
+        val paths = call(context, "config/paths", log = false)
+        val configFile = java.io.File(context.filesDir, "rclone/rclone.conf")
+        Logger.log(
+            context,
+            "rclone",
+            "config persistence reason=$reason paths=${paths.json ?: paths.message} " +
+                "androidConfig=${configFile.absolutePath} exists=${configFile.isFile} size=${configFile.length()}"
+        )
+    }
+
     /** Похожа ли ошибка на "в конфиге нет такого remote'а" — сигнал создать его и повторить попытку. */
     fun isMissingRemoteError(message: String): Boolean =
         message.contains("didn't find section", ignoreCase = true) ||
@@ -162,6 +192,7 @@ object RcloneHelper {
         }
         val result = call(context, "config/create", body)
         if (result.success) {
+            logConfigPersistence(context, "after config/create remote=$name")
             synchronized(createdRemotes) { createdRemotes[name] = fingerprint }
             markRemoteReady(context, name, fingerprint)
             Logger.log(context, "rclone", "remote '$name' сохранён и помечен готовым для повторного использования")
