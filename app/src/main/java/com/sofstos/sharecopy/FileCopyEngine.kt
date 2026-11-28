@@ -147,44 +147,42 @@ object FileCopyEngine {
         }
     }
 
-    /** Общие параметры подключения rclone (тип бэкенда, параметры, базовый путь на удалённом хранилище) для SFTP/MEGA. */
+    /** Параметры старой/первой SFTP-маршрутизации для совместимости с текущими вызовами. */
     fun rcloneBackendInfo(destination: Destination): Triple<String, Map<String, String>, String>? {
+        if (destination.type == DestType.SFTP) {
+            val route = destination.effectiveSftpRoutes().firstOrNull() ?: return null
+            return rcloneBackendInfo(destination, route)
+        }
+        return rcloneBackendInfoForBackend(destination)
+    }
+
+    /** Параметры конкретного SFTP-маршрута или Mega-подключения. */
+    fun rcloneBackendInfo(destination: Destination, route: SftpRoute): Triple<String, Map<String, String>, String>? {
+        if (destination.type != DestType.SFTP) return rcloneBackendInfoForBackend(destination)
+        val user = destination.sftpUser ?: return null
+        val pass = destination.sftpPassword ?: ""
+        val basePath = destination.sftpRemotePath?.trimEnd('/')?.ifBlank { "/" } ?: "/"
+        val params = linkedMapOf(
+            "host" to route.host,
+            "user" to user,
+            "pass" to pass,
+            "port" to route.port.toString(),
+            // OpenWrt и Windows OpenSSH могут не поддерживать изменение времени файла.
+            "set_modtime" to "false",
+            // Не отключаем параллельную запись. Уменьшаем число SFTP round-trip.
+            "chunk_size" to "255Ki",
+            // Исключаем медленный DH group exchange на старых SSH-серверах.
+            "key_exchange" to "curve25519-sha256@libssh.org curve25519-sha256 ecdh-sha2-nistp256 ecdh-sha2-nistp384 ecdh-sha2-nistp521 diffie-hellman-group14-sha256 diffie-hellman-group14-sha1"
+        )
+        route.socks5ProxySpec()?.let { params["socks_proxy"] = it }
+        return Triple("sftp", params, basePath)
+    }
+
+    private fun rcloneBackendInfoForBackend(destination: Destination): Triple<String, Map<String, String>, String>? {
         return when (destination.type) {
             DestType.SFTP -> {
-                val host = destination.sftpHost ?: return null
-                val user = destination.sftpUser ?: return null
-                val pass = destination.sftpPassword ?: ""
-                val basePath = destination.sftpRemotePath?.trimEnd('/')?.ifBlank { "/" } ?: "/"
-                Triple(
-                    "sftp",
-                    mapOf(
-                        "host" to host, "user" to user, "pass" to pass, "port" to destination.sftpPort.toString(),
-                        // Многие SFTP-серверы (OpenWrt, нередко и Windows OpenSSH) не поддерживают
-                        // изменение времени модификации файла после записи — rclone по умолчанию
-                        // пытается это сделать и считает всю операцию проваленной при отказе.
-                        "set_modtime" to "false",
-                        // Изначально отключали параллельную запись из-за зависания на OpenWrt —
-                        // но, судя по всему, настоящая причина была в медленном обмене ключами
-                        // (см. key_exchange ниже), а не в самой параллельной записи. Отключение
-                        // же било по скорости всех остальных серверов втрое (задокументированная
-                        // регрессия в самом rclone) — параллельная запись rclone включена по
-                        // умолчанию и достаточно безопасна для нормальных SSH-серверов.
-                        // Увеличиваем размер пакета — по умолчанию rclone использует всего 32КБ
-                        // (старый лимит SFTP v3), хотя почти все современные серверы (включая
-                        // OpenSSH) спокойно тянут 255КБ — это резко увеличивает скорость передачи
-                        // за счёт меньшего числа круговых обращений на тот же объём данных.
-                        "chunk_size" to "255Ki",
-                        // КРИТИЧНО для скорости: если сервер предлагает diffie-hellman-group-
-                        // exchange-sha256/sha1 в качестве обмена ключами, Go-библиотека crypto/ssh
-                        // (которую использует rclone) выполняет там очень медленную проверку числа
-                        // на простоту — подтверждённый баг Go, 30-45+ секунд на одно подключение
-                        // (см. golang/go#41151). Явно перечисляем только быстрые алгоритмы —
-                        // современные (curve25519/ecdh, доли миллисекунды) плюс запасной вариант
-                        // подешевле (group14, ~20мс), которые поддерживает почти любой SSH-сервер.
-                        "key_exchange" to "curve25519-sha256@libssh.org curve25519-sha256 ecdh-sha2-nistp256 ecdh-sha2-nistp384 ecdh-sha2-nistp521 diffie-hellman-group14-sha256 diffie-hellman-group14-sha1"
-                    ),
-                    basePath
-                )
+                val route = destination.effectiveSftpRoutes().firstOrNull() ?: return null
+                rcloneBackendInfo(destination, route)
             }
             DestType.MEGA -> {
                 val user = destination.megaUser ?: return null
@@ -211,13 +209,31 @@ object FileCopyEngine {
         subfolderName: String?,
         onFileProgress: (index: Int, name: String, state: CopyItemState, bytes: Long, totalBytes: Long, error: String?) -> Unit = { _, _, _, _, _, _ -> }
     ): CopyResult {
-        val (type, params, basePath) = rcloneBackendInfo(destination)
-            ?: return CopyResult(files.size, 0, emptyList(), files.map { "${it.name} (не настроены параметры подключения)" })
+        val selectedRoute = if (destination.type == DestType.SFTP) {
+            RcloneHelper.selectSftpRoute(context, destination)
+        } else {
+            null
+        }
+        val backendInfo = if (destination.type == DestType.SFTP) {
+            selectedRoute?.let { rcloneBackendInfo(destination, it) }
+        } else {
+            rcloneBackendInfo(destination)
+        } ?: return CopyResult(
+            files.size,
+            0,
+            emptyList(),
+            files.map { "${it.name} (${if (destination.type == DestType.SFTP) "нет доступного SFTP-маршрута" else "не настроены параметры подключения"})" }
+        )
+        val (type, params, basePath) = backendInfo
 
         // Подключение должно быть создано и сохранено в постоянном rclone.conf именно
         // в момент сохранения этой папки назначения в настройках. Передача не имеет права
         // создавать или пересоздавать remote: она только проверяет готовую секцию.
-        val remoteName = RcloneHelper.remoteName(destination.id)
+        val remoteName = if (destination.type == DestType.SFTP && selectedRoute != null) {
+            RcloneHelper.routeRemoteName(destination.id, selectedRoute.id)
+        } else {
+            RcloneHelper.remoteName(destination.id)
+        }
         val dstDir = if (!subfolderName.isNullOrBlank()) joinRemoteDir(basePath, sanitizeName(subfolderName)) else basePath
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, dstDir)
 
@@ -271,7 +287,12 @@ object FileCopyEngine {
 
     private fun writeToRclone(context: Context, source: Uri, destination: Destination, name: String, subfolderName: String?): Boolean {
         val (type, params, basePath) = rcloneBackendInfo(destination) ?: return false
-        val remoteName = RcloneHelper.remoteName(destination.id)
+        val route = destination.effectiveSftpRoutes().firstOrNull()
+        val remoteName = if (destination.type == DestType.SFTP && route != null) {
+            RcloneHelper.routeRemoteName(destination.id, route.id)
+        } else {
+            RcloneHelper.remoteName(destination.id)
+        }
         val dstDir = if (!subfolderName.isNullOrBlank()) joinRemoteDir(basePath, sanitizeName(subfolderName)) else basePath
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, dstDir)
 
@@ -358,9 +379,19 @@ object FileCopyEngine {
         if (!srcRoot.canRead()) {
             return FolderCopyResult(false, "Нет прав на чтение исходной папки: ${srcRoot.path}")
         }
-        val (type, params, basePath) = rcloneBackendInfo(destination)
+        val route = if (destination.type == DestType.SFTP) RcloneHelper.selectSftpRoute(context, destination) else null
+        val backendInfo = if (destination.type == DestType.SFTP) {
+            route?.let { rcloneBackendInfo(destination, it) }
+        } else {
+            rcloneBackendInfo(destination)
+        }
+        val (type, params, basePath) = backendInfo
             ?: return FolderCopyResult(false, "Не настроены параметры подключения")
-        val remoteName = RcloneHelper.remoteName(destination.id)
+        val remoteName = if (destination.type == DestType.SFTP && route != null) {
+            RcloneHelper.routeRemoteName(destination.id, route.id)
+        } else {
+            RcloneHelper.remoteName(destination.id)
+        }
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, basePath)
 
         val result = RcloneHelper.copyLocalFolder(context, srcRoot.absolutePath, srcRoot.name, dstFsSpec, move)

@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:maxHeight="480dp">
+    android:maxHeight="600dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -14,35 +14,16 @@
             android:id="@+id/editSftpName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/hint_name"
+            android:hint="Название подключения"
             android:inputType="text"
             android:singleLine="true" />
-
-        <EditText
-            android:id="@+id/editSftpHost"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="@string/hint_sftp_host"
-            android:inputType="textUri"
-            android:singleLine="true" />
-
-        <EditText
-            android:id="@+id/editSftpPort"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="@string/hint_sftp_port"
-            android:inputType="number"
-            android:singleLine="true"
-            android:text="22" />
 
         <EditText
             android:id="@+id/editSftpUser"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:hint="@string/hint_sftp_user"
+            android:hint="Пользователь SFTP"
             android:inputType="text"
             android:singleLine="true" />
 
@@ -51,7 +32,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:hint="@string/hint_sftp_password"
+            android:hint="Пароль SFTP"
             android:inputType="textPassword"
             android:singleLine="true" />
 
@@ -60,9 +41,29 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:hint="@string/hint_sftp_remote_path"
+            android:hint="Удалённая папка"
             android:inputType="textUri"
             android:singleLine="true" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Маршруты подключения (порядок = приоритет)"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/sftpRoutesContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <Button
+            android:id="@+id/btnAddSftpRoute"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Добавить маршрут" />
 
     </LinearLayout>
 </ScrollView>

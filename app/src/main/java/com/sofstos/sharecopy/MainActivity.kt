@@ -10,6 +10,8 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -385,28 +387,133 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Диалог добавления/редактирования SFTP-назначения (через rclone). Перед сохранением
-     * проверяет соединение (в фоне) — если подключиться не удалось, диалог не закрывается и
-     * показывается причина ошибки, чтобы не узнавать о неверном пароле/хосте только
-     * в момент реальной передачи файла.
-     */
+    private data class SftpRouteEditor(
+        val id: String,
+        val root: View,
+        val name: EditText,
+        val host: EditText,
+        val port: EditText,
+        val socksEnabled: Switch,
+        val socksFields: View,
+        val socksHost: EditText,
+        val socksPort: EditText,
+        val socksUser: EditText,
+        val socksPassword: EditText
+    )
+
+    /** Подготавливает и параллельно проверяет все маршруты. Создание remote разрешено здесь, при сохранении настроек. */
+    private fun prepareSftpRoutes(
+        destination: Destination,
+        routes: List<SftpRoute>,
+        forceAll: Boolean,
+        onDone: (Boolean, String) -> Unit
+    ) {
+        Thread {
+            val executor = java.util.concurrent.Executors.newFixedThreadPool(routes.size.coerceAtLeast(1))
+            val futures = routes.map { route ->
+                executor.submit<Pair<Boolean, String>> {
+                    val info = FileCopyEngine.rcloneBackendInfo(destination, route)
+                    if (info == null) return@submit false to "${route.name}: не настроены параметры SFTP"
+                    val (type, params, basePath) = info
+                    val remote = RcloneHelper.routeRemoteName(destination.id, route.id)
+                    val prepared = if (forceAll) {
+                        RcloneHelper.createOrReplaceRemote(this, remote, type, params, force = true)
+                    } else {
+                        val existingRemote = RcloneHelper.ensureRemote(this, remote, type, params)
+                        if (existingRemote.success) existingRemote
+                        else RcloneHelper.createOrReplaceRemote(this, remote, type, params, force = true)
+                    }
+                    if (!prepared.success) return@submit false to "${route.name}: ${prepared.message}"
+                    val tested = RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remote, basePath))
+                    if (tested.success) true to "" else false to "${route.name}: ${tested.message}"
+                }
+            }
+            val errors = futures.mapNotNull { future ->
+                try {
+                    val result = future.get()
+                    result.second.takeIf { !result.first }
+                } catch (e: Exception) {
+                    e.message ?: e.javaClass.simpleName
+                }
+            }
+            executor.shutdown()
+            runOnUiThread { onDone(errors.isEmpty(), errors.joinToString("\n")) }
+        }.start()
+    }
+
+    /** Диалог SFTP: общий login/path и произвольное число маршрутов host:port с индивидуальным SOCKS5. */
     private fun showSftpDialog(existing: Destination?) {
         val view = layoutInflater.inflate(R.layout.dialog_add_sftp, null)
         val editName = view.findViewById<EditText>(R.id.editSftpName)
-        val editHost = view.findViewById<EditText>(R.id.editSftpHost)
-        val editPort = view.findViewById<EditText>(R.id.editSftpPort)
         val editUser = view.findViewById<EditText>(R.id.editSftpUser)
         val editPassword = view.findViewById<EditText>(R.id.editSftpPassword)
         val editRemotePath = view.findViewById<EditText>(R.id.editSftpRemotePath)
+        val routesContainer = view.findViewById<LinearLayout>(R.id.sftpRoutesContainer)
+        val routeEditors = mutableListOf<SftpRouteEditor>()
+        val initialRoutes = existing?.effectiveSftpRoutes()?.ifEmpty { null }
+            ?: listOf(SftpRoute(host = ""))
 
         existing?.let {
             editName.setText(it.name)
-            editHost.setText(it.sftpHost)
-            editPort.setText(it.sftpPort.toString())
             editUser.setText(it.sftpUser)
             editPassword.setText(it.sftpPassword)
             editRemotePath.setText(it.sftpRemotePath)
+        }
+
+        lateinit var refreshRoutes: () -> Unit
+        fun makeEditor(route: SftpRoute): SftpRouteEditor {
+            val row = layoutInflater.inflate(R.layout.item_sftp_route_editor, routesContainer, false)
+            val editor = SftpRouteEditor(
+                route.id,
+                row,
+                row.findViewById(R.id.editRouteName),
+                row.findViewById(R.id.editRouteHost),
+                row.findViewById(R.id.editRoutePort),
+                row.findViewById(R.id.switchRouteSocks5),
+                row.findViewById(R.id.routeSocksFields),
+                row.findViewById(R.id.editRouteSocksHost),
+                row.findViewById(R.id.editRouteSocksPort),
+                row.findViewById(R.id.editRouteSocksUser),
+                row.findViewById(R.id.editRouteSocksPassword)
+            )
+            editor.name.setText(route.name)
+            editor.host.setText(route.host)
+            editor.port.setText(route.port.toString())
+            editor.socksEnabled.isChecked = route.socks5Enabled
+            editor.socksHost.setText(route.socks5Host)
+            editor.socksPort.setText(route.socks5Port.toString())
+            editor.socksUser.setText(route.socks5User)
+            editor.socksPassword.setText(route.socks5Password)
+            editor.socksFields.visibility = if (route.socks5Enabled) View.VISIBLE else View.GONE
+            editor.socksEnabled.setOnCheckedChangeListener { _, checked ->
+                editor.socksFields.visibility = if (checked) View.VISIBLE else View.GONE
+            }
+            row.findViewById<View>(R.id.btnRouteUp).setOnClickListener {
+                val index = routeEditors.indexOf(editor)
+                if (index > 0) { routeEditors.add(index - 1, routeEditors.removeAt(index)); refreshRoutes() }
+            }
+            row.findViewById<View>(R.id.btnRouteDown).setOnClickListener {
+                val index = routeEditors.indexOf(editor)
+                if (index >= 0 && index < routeEditors.lastIndex) { routeEditors.add(index + 1, routeEditors.removeAt(index)); refreshRoutes() }
+            }
+            row.findViewById<View>(R.id.btnRouteDelete).setOnClickListener {
+                if (routeEditors.size > 1) { routeEditors.remove(editor); refreshRoutes() }
+                else Toast.makeText(this, "Должен остаться хотя бы один маршрут", Toast.LENGTH_SHORT).show()
+            }
+            return editor
+        }
+        refreshRoutes = {
+            routesContainer.removeAllViews()
+            routeEditors.forEachIndexed { index, editor ->
+                editor.root.findViewById<TextView>(R.id.editRouteName)?.hint = "Название маршрута ${index + 1}"
+                routesContainer.addView(editor.root)
+            }
+        }
+        initialRoutes.forEach { routeEditors.add(makeEditor(it)) }
+        refreshRoutes()
+        view.findViewById<View>(R.id.btnAddSftpRoute).setOnClickListener {
+            routeEditors.add(makeEditor(SftpRoute(name = "Маршрут ${routeEditors.size + 1}", host = "")))
+            refreshRoutes()
         }
 
         val builder = AlertDialog.Builder(this)
@@ -414,100 +521,58 @@ class MainActivity : AppCompatActivity() {
             .setView(view)
             .setPositiveButton(R.string.btn_save, null)
             .setNegativeButton(R.string.btn_cancel, null)
-        if (existing != null) {
-            builder.setNeutralButton(R.string.btn_delete) { _, _ -> confirmDelete(existing) }
-        }
+        if (existing != null) builder.setNeutralButton(R.string.btn_delete) { _, _ -> confirmDelete(existing) }
         val dialog = builder.create()
-
         dialog.setOnShowListener {
             val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             saveButton.setOnClickListener {
-                val host = editHost.text.toString().trim()
-                val port = editPort.text.toString().trim().toIntOrNull() ?: 22
                 val user = editUser.text.toString().trim()
                 val password = editPassword.text.toString()
                 val remotePath = editRemotePath.text.toString().trim().ifBlank { "/" }
-                val name = editName.text.toString().ifBlank { "$user@$host" }
-
-                if (host.isBlank() || user.isBlank()) {
-                    Toast.makeText(this, R.string.hint_sftp_host, Toast.LENGTH_SHORT).show()
+                val routes = routeEditors.mapIndexed { index, editor ->
+                    SftpRoute(
+                        id = editor.id,
+                        name = editor.name.text.toString().trim().ifBlank { "Маршрут ${index + 1}" },
+                        host = editor.host.text.toString().trim(),
+                        port = editor.port.text.toString().trim().toIntOrNull() ?: 22,
+                        socks5Enabled = editor.socksEnabled.isChecked,
+                        socks5Host = editor.socksHost.text.toString().trim().ifBlank { null },
+                        socks5Port = editor.socksPort.text.toString().trim().toIntOrNull() ?: 1080,
+                        socks5User = editor.socksUser.text.toString().trim().ifBlank { null },
+                        socks5Password = editor.socksPassword.text.toString().ifBlank { null }
+                    )
+                }
+                val invalid = routes.firstOrNull { it.host.isBlank() || (it.socks5Enabled && it.socks5Host.isNullOrBlank()) }
+                if (user.isBlank() || invalid != null) {
+                    Toast.makeText(this, "Заполните пользователя, host каждого маршрута и SOCKS5 host при его включении", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-
+                val first = routes.first()
+                val name = editName.text.toString().trim().ifBlank { "$user@${first.host}" }
                 val candidate = (existing ?: Destination(name = name, type = DestType.SFTP)).copy(
-                    name = name,
-                    type = DestType.SFTP,
-                    sftpHost = host,
-                    sftpPort = port,
-                    sftpUser = user,
-                    sftpPassword = password,
-                    sftpRemotePath = remotePath
+                    name = name, type = DestType.SFTP, sftpHost = first.host, sftpPort = first.port,
+                    sftpUser = user, sftpPassword = password, sftpRemotePath = remotePath, sftpRoutes = routes
                 )
-
-                if (existing != null) {
-                    // Редактирование настроек не должно зависеть от доступности сервера.
-                    // Особенно важно для изменения только названия: раньше здесь запускался
-                    // config/create, кнопка блокировалась, а новое имя не сохранялось.
-                    store.updateDestination(candidate)
-                    refreshList()
-                    dialog.dismiss()
-
-                    val connectionChanged = existing.sftpHost != candidate.sftpHost ||
-                        existing.sftpPort != candidate.sftpPort ||
-                        existing.sftpUser != candidate.sftpUser ||
-                        existing.sftpPassword != candidate.sftpPassword
-                    Thread {
-                        val remoteName = RcloneHelper.remoteName(candidate.id)
-                        val (type, params, _) = FileCopyEngine.rcloneBackendInfo(candidate)!!
-                        val ensured = if (connectionChanged) {
-                            RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
-                        } else {
-                            val existingRemote = RcloneHelper.ensureRemote(this, remoteName, type, params)
-                            if (existingRemote.success) existingRemote
-                            else RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
-                        }
-                        val result = if (ensured.success) {
-                            RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, candidate.sftpRemotePath ?: "/"))
-                        } else ensured
-                        runOnUiThread {
-                            Toast.makeText(
-                                this,
-                                if (result.success) "Подключение проверено" else "Проверка не удалась: ${result.message}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }.start()
-                    return@setOnClickListener
-                }
-
-                // Блокируем кнопку И закрытие диалога (свайп назад/тап мимо) на время проверки —
-                // иначе повторные нажатия создают несколько одинаковых записей, а закрытие
-                // диалога до завершения проверки выглядит так, будто ничего не произошло.
                 saveButton.isEnabled = false
                 dialog.setCancelable(false)
-                dialog.setTitle(getString(R.string.dialog_add_sftp_title) + " — " + getString(R.string.sftp_testing))
-                Thread {
-                    val remoteName = RcloneHelper.remoteName(candidate.id)
-                    val (type, params, _) = FileCopyEngine.rcloneBackendInfo(candidate)!!
-                    val ensured = RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
-                    val testResult = if (ensured.success) RcloneHelper.testRemotePath(this, "$remoteName:$remotePath") else ensured
-                    runOnUiThread {
-                        if (testResult.success) {
-                            if (existing != null) store.updateDestination(candidate) else store.addDestination(candidate)
-                            refreshList()
-                            dialog.dismiss()
-                        } else {
-                            saveButton.isEnabled = true
-                            dialog.setCancelable(true)
-                            dialog.setTitle(R.string.dialog_add_sftp_title)
-                            Toast.makeText(
-                                this,
-                                getString(R.string.sftp_test_failed, testResult.message),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
+                dialog.setTitle(getString(R.string.dialog_add_sftp_title) + " — проверка маршрутов")
+                val forceAll = existing != null && (
+                    existing.sftpUser != candidate.sftpUser ||
+                        existing.sftpPassword != candidate.sftpPassword ||
+                        existing.effectiveSftpRoutes() != candidate.sftpRoutes
+                    )
+                prepareSftpRoutes(candidate, routes, forceAll) { ok, error ->
+                    if (ok) {
+                        store.updateDestination(candidate)
+                        refreshList()
+                        dialog.dismiss()
+                    } else {
+                        saveButton.isEnabled = true
+                        dialog.setCancelable(true)
+                        dialog.setTitle(R.string.dialog_add_sftp_title)
+                        Toast.makeText(this, "Не удалось подготовить маршруты:\n$error", Toast.LENGTH_LONG).show()
                     }
-                }.start()
+                }
             }
         }
         dialog.show()
@@ -664,17 +729,25 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, R.string.remote_test_started, Toast.LENGTH_SHORT).show()
         Thread {
             val result = try {
-                val info = FileCopyEngine.rcloneBackendInfo(destination)
-                if (info == null) {
-                    RcloneHelper.RpcResult(false, null, "не настроены параметры подключения")
+                if (destination.type == DestType.SFTP) {
+                    val selected = RcloneHelper.selectSftpRoute(this, destination)
+                    if (selected != null) {
+                        RcloneHelper.RpcResult(true, null, "Выбран маршрут: ${selected.name}")
+                    } else {
+                        RcloneHelper.RpcResult(false, null, "Ни один SFTP-маршрут недоступен")
+                    }
                 } else {
-                    val (type, params, basePath) = info
-                    val remoteName = RcloneHelper.remoteName(destination.id)
-                    val ensured = RcloneHelper.ensureRemote(this, remoteName, type, params)
-                    val test = if (ensured.success) {
-                        RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, basePath))
-                    } else ensured
-                    test
+                    val info = FileCopyEngine.rcloneBackendInfo(destination)
+                    if (info == null) {
+                        RcloneHelper.RpcResult(false, null, "не настроены параметры подключения")
+                    } else {
+                        val (type, params, basePath) = info
+                        val remoteName = RcloneHelper.remoteName(destination.id)
+                        val ensured = RcloneHelper.ensureRemote(this, remoteName, type, params)
+                        if (ensured.success) {
+                            RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, basePath))
+                        } else ensured
+                    }
                 }
             } catch (e: Exception) {
                 RcloneHelper.RpcResult(false, null, e.message ?: e.javaClass.simpleName)

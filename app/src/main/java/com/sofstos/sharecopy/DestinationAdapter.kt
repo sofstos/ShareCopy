@@ -34,7 +34,11 @@ class DestinationAdapter(
         holder.subtitle.text = when (item.type) {
             DestType.SAF -> "SAF: " + safDisplayPath(holder.itemView.context, item.treeUri)
             DestType.MANUAL -> if (item.useRoot) "Путь вручную (root): ${item.path}" else "Путь вручную: ${item.path}"
-            DestType.SFTP -> "SFTP: ${item.sftpUser}@${item.sftpHost}:${item.sftpPort}${item.sftpRemotePath}"
+            DestType.SFTP -> {
+                val routes = item.effectiveSftpRoutes()
+                val routeNames = routes.joinToString(", ") { it.name }
+                "SFTP: ${item.sftpUser} → ${item.sftpRemotePath} (${routes.size} маршрут${if (routes.size == 1) "" else "а"}: $routeNames)"
+            }
             DestType.MEGA -> "Mega: ${item.megaUser} → ${item.megaRemotePath}"
         }
         holder.itemView.setOnClickListener { onClick(item) }

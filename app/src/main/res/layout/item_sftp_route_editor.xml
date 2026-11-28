@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="8dp"
+    android:background="#11000000"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <EditText
+        android:id="@+id/editRouteName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Название маршрута"
+        android:inputType="text"
+        android:singleLine="true" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/editRouteHost"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="IP или host"
+            android:inputType="textUri"
+            android:singleLine="true" />
+
+        <EditText
+            android:id="@+id/editRoutePort"
+            android:layout_width="72dp"
+            android:layout_height="wrap_content"
+            android:hint="Порт"
+            android:inputType="number"
+            android:singleLine="true"
+            android:text="22" />
+    </LinearLayout>
+
+    <Switch
+        android:id="@+id/switchRouteSocks5"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Использовать SOCKS5" />
+
+    <LinearLayout
+        android:id="@+id/routeSocksFields"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/editRouteSocksHost"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="SOCKS5 host"
+                android:inputType="textUri"
+                android:singleLine="true" />
+
+            <EditText
+                android:id="@+id/editRouteSocksPort"
+                android:layout_width="72dp"
+                android:layout_height="wrap_content"
+                android:hint="Порт"
+                android:inputType="number"
+                android:singleLine="true"
+                android:text="1080" />
+        </LinearLayout>
+
+        <EditText
+            android:id="@+id/editRouteSocksUser"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Пользователь SOCKS5 (необязательно)"
+            android:inputType="text"
+            android:singleLine="true" />
+
+        <EditText
+            android:id="@+id/editRouteSocksPassword"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Пароль SOCKS5 (необязательно)"
+            android:inputType="textPassword"
+            android:singleLine="true" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnRouteUp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Вверх" />
+
+        <Button
+            android:id="@+id/btnRouteDown"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Вниз" />
+
+        <Button
+            android:id="@+id/btnRouteDelete"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Удалить" />
+    </LinearLayout>
+</LinearLayout>

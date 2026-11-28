@@ -126,6 +126,10 @@ object RcloneHelper {
     /** Технически безопасное для rclone имя remote'а из id папки назначения. */
     fun remoteName(destId: String): String = "d" + destId.replace(Regex("[^A-Za-z0-9]"), "")
 
+    /** Отдельная готовая rclone-секция для конкретного маршрута одного SFTP-подключения. */
+    fun routeRemoteName(destId: String, routeId: String): String =
+        "${remoteName(destId)}r${routeId.replace(Regex("[^A-Za-z0-9]"), "")}"
+
     /** Склеивает имя remote'а и путь в ОДНУ строку — единственный правильный способ передать абсолютный путь (см. комментарий класса). */
     fun fsSpec(remoteName: String, path: String): String = "$remoteName:$path"
 
@@ -230,15 +234,61 @@ object RcloneHelper {
         return listed
     }
 
+    /** Проверяет маршруты параллельно, но выбирает успешный строго по порядку в настройках. */
+    fun selectSftpRoute(context: Context, destination: Destination): SftpRoute? {
+        val routes = destination.effectiveSftpRoutes()
+        if (routes.isEmpty()) return null
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(routes.size)
+        val futures = routes.map { route ->
+            executor.submit<Boolean> {
+                val info = FileCopyEngine.rcloneBackendInfo(destination, route)
+                if (info == null) return@submit false
+                val (type, params, basePath) = info
+                val name = routeRemoteName(destination.id, route.id)
+                val ready = ensureRemote(context, name, type, params)
+                if (!ready.success) {
+                    Logger.log(context, "rclone", "маршрут '${route.name}' недоступен: ${ready.message}")
+                    return@submit false
+                }
+                val tested = testRemotePath(context, fsSpec(name, basePath))
+                if (!tested.success) {
+                    Logger.log(context, "rclone", "маршрут '${route.name}' не прошёл проверку: ${tested.message}")
+                }
+                tested.success
+            }
+        }
+        val available = futures.map { future ->
+            try { future.get() } catch (e: Exception) { false }
+        }
+        executor.shutdown()
+        val selected = routes.indices.firstOrNull { available[it] }?.let { routes[it] }
+        Logger.log(
+            context,
+            "rclone",
+            "выбор SFTP-маршрута connection=${destination.name}: " +
+                routes.mapIndexed { index, route -> "${route.name}=${if (available[index]) "доступен" else "недоступен"}" }.joinToString(", ") +
+                " selected=${selected?.name ?: "нет"}"
+        )
+        return selected
+    }
+
     /** Восстанавливает remotes для уже сохранённых SFTP/Mega-назначений в фоне при старте процесса. */
     fun restoreConfiguredRemotes(context: Context) {
         val destinations = SettingsStore(context).getDestinations()
         for (destination in destinations) {
             if (destination.type != DestType.SFTP && destination.type != DestType.MEGA) continue
-            val info = FileCopyEngine.rcloneBackendInfo(destination) ?: continue
-            val (type, params, _) = info
             try {
-                ensureRemote(context, remoteName(destination.id), type, params)
+                if (destination.type == DestType.SFTP) {
+                    for (route in destination.effectiveSftpRoutes()) {
+                        val info = FileCopyEngine.rcloneBackendInfo(destination, route) ?: continue
+                        val (type, params, _) = info
+                        ensureRemote(context, routeRemoteName(destination.id, route.id), type, params)
+                    }
+                } else {
+                    val info = FileCopyEngine.rcloneBackendInfo(destination) ?: continue
+                    val (type, params, _) = info
+                    ensureRemote(context, remoteName(destination.id), type, params)
+                }
             } catch (e: Exception) {
                 Logger.log(context, "rclone", "не удалось восстановить remote '${destination.name}': ${e.message}")
             }
