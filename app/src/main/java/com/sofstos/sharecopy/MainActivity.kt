@@ -673,15 +673,9 @@ class MainActivity : AppCompatActivity() {
                     val (type, params, basePath) = info
                     val remoteName = RcloneHelper.remoteName(destination.id)
                     val ensured = RcloneHelper.ensureRemote(this, remoteName, type, params)
-                    var test = if (ensured.success) {
+                    val test = if (ensured.success) {
                         RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, basePath))
                     } else ensured
-                    if (!test.success && RcloneHelper.isMissingRemoteError(test.message)) {
-                        val recreated = RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
-                        test = if (recreated.success) {
-                            RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, basePath))
-                        } else recreated
-                    }
                     test
                 }
             } catch (e: Exception) {

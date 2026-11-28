@@ -21,10 +21,11 @@ import java.util.concurrent.TimeUnit
  * другого пути и ошибке SSH_FX_BAD_MESSAGE. Поэтому здесь ВЕЗДЕ путь конструируется и
  * передаётся ТОЛЬКО как единая строка "remoteName:/путь" — никогда отдельным полем.
  *
- * Модель "remote": вместо того чтобы полагаться на состояние, сохранённое ранее в конфиге
- * rclone, мы пересоздаём remote под актуальными параметрами из нашего собственного хранилища
- * (SettingsStore/Destination), но только если параметры реально изменились — так исключается
- * и риск рассинхронизации, и лишние медленные переподключения.
+ * Модель "remote": каждый инстанс назначения получает отдельную секцию в одном постоянном
+ * rclone.conf со своими host/user/password и не пересекается с другими секциями. Это позволяет
+ * нескольким передачам работать параллельно: смена config/setpath между потоками не нужна.
+ * Секция создаётся или обновляется только при сохранении настройки назначения; передача лишь
+ * проверяет готовую секцию и использует её.
  *
  * ВАЖНО про параллелизм: операции копирования запускаются как независимые rclone jobs, поэтому
  * вызовы operations, job и core не должны стоять в одной глобальной очереди — иначе второй
@@ -157,7 +158,7 @@ object RcloneHelper {
         )
     }
 
-    /** Похожа ли ошибка на "в конфиге нет такого remote'а" — сигнал создать его и повторить попытку. */
+    /** Похожа ли ошибка на "в конфиге нет такого remote'а". */
     fun isMissingRemoteError(message: String): Boolean =
         message.contains("didn't find section", ignoreCase = true) ||
         message.contains("couldn't find section", ignoreCase = true)
@@ -201,28 +202,14 @@ object RcloneHelper {
     }
 
     /**
-     * Restores a remote from the persistent RCLONE_CONFIG without deleting it first.
-     * The remote is created only when it is absent from rclone's config.
+     * Проверяет готовый remote в постоянном rclone.conf. ВАЖНО: этот метод никогда
+     * не создаёт и не пересоздаёт подключение. Создание разрешено только из экранов
+     * добавления/сохранения настройки, чтобы передача не выполняла сетевую настройку.
      */
     fun ensureRemote(context: Context, name: String, type: String, params: Map<String, String>): RpcResult {
         val fingerprint = paramsFingerprint(type, params)
         synchronized(createdRemotes) {
             if (createdRemotes[name] == fingerprint) return RpcResult(true, null, "OK (переиспользован)")
-        }
-
-        // config/listremotes на Android иногда возвращает пустой список даже при
-        // наличии постоянного rclone.conf. Маркер создаётся только после успешного
-        // config/create и позволяет не запускать медленный config/create перед каждым
-        // копированием. Если конфиг действительно потерян, первая операция сама
-        // вернёт missing remote, после чего вызывающий код пересоздаст его.
-        val configFileExists = java.io.File(context.filesDir, "rclone/rclone.conf").isFile
-        if (configFileExists && remoteReadyFingerprint(context, name) == fingerprint) {
-            synchronized(createdRemotes) { createdRemotes[name] = fingerprint }
-            Logger.log(context, "rclone", "remote '$name' переиспользован по постоянному маркеру")
-            return RpcResult(true, null, "OK (переиспользован из маркера)")
-        }
-        if (!configFileExists && remoteReadyFingerprint(context, name) == fingerprint) {
-            Logger.log(context, "rclone", "маркер remote '$name' найден, но rclone.conf отсутствует — требуется восстановление")
         }
 
         val listed = call(context, "config/listremotes", log = false)
@@ -238,9 +225,9 @@ object RcloneHelper {
                     return RpcResult(true, null, "OK (из конфига)")
                 }
             }
+            return RpcResult(false, null, "Подключение '$name' отсутствует в постоянном rclone.conf. Откройте его настройки и нажмите «Сохранить» для подготовки подключения.")
         }
-
-        return createOrReplaceRemote(context, name, type, params, force = false)
+        return listed
     }
 
     /** Восстанавливает remotes для уже сохранённых SFTP/Mega-назначений в фоне при старте процесса. */

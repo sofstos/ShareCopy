@@ -214,12 +214,9 @@ object FileCopyEngine {
         val (type, params, basePath) = rcloneBackendInfo(destination)
             ?: return CopyResult(files.size, 0, emptyList(), files.map { "${it.name} (не настроены параметры подключения)" })
 
-        // Подключение уже должно быть создано и сохранено на диске (в rclone.conf) в момент
-        // сохранения этой папки назначения в настройках — пересоздавать его перед КАЖДЫМ
-        // копированием не нужно (это была основная причина медлительности). Но если по какой-то
-        // причине сохранение на диск не сработало (например, приложение перезапустилось до
-        // первого реального копирования) — ниже есть подстраховка: при ошибке "нет такой
-        // секции" подключение создаётся на лету и попытка повторяется один раз.
+        // Подключение должно быть создано и сохранено в постоянном rclone.conf именно
+        // в момент сохранения этой папки назначения в настройках. Передача не имеет права
+        // создавать или пересоздавать remote: она только проверяет готовую секцию.
         val remoteName = RcloneHelper.remoteName(destination.id)
         val dstDir = if (!subfolderName.isNullOrBlank()) joinRemoteDir(basePath, sanitizeName(subfolderName)) else basePath
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, dstDir)
@@ -253,20 +250,6 @@ object FileCopyEngine {
                 // Прогресс этого экземпляра не может быть больше конкретного файла.
                 // Это также защищает UI от общего/устаревшего счётчика rclone stats.
                 onFileProgress(index, file.name, CopyItemState.COPYING, bytes.coerceIn(0L, totalBytes), totalBytes, null)
-            }
-            if (!result.success && RcloneHelper.isMissingRemoteError(result.message)) {
-                val ensured = RcloneHelper.ensureRemote(context, remoteName, type, params)
-                result = RcloneHelper.copyLocalFile(context, dir, file.name, dstFsSpec) { bytes, _ ->
-                    onFileProgress(index, file.name, CopyItemState.COPYING, bytes.coerceIn(0L, totalBytes), totalBytes, null)
-                }
-                // Если постоянный маркер остался, а rclone.conf реально потерян,
-                // marker-only путь не должен оставлять повторную ошибку без лечения.
-                if (!result.success && RcloneHelper.isMissingRemoteError(result.message) && ensured.success) {
-                    RcloneHelper.createOrReplaceRemote(context, remoteName, type, params, force = true)
-                    result = RcloneHelper.copyLocalFile(context, dir, file.name, dstFsSpec) { bytes, _ ->
-                        onFileProgress(index, file.name, CopyItemState.COPYING, bytes.coerceIn(0L, totalBytes), totalBytes, null)
-                    }
-                }
             }
             if (!result.success) {
                 errors.add("${file.name} (${result.message})")
@@ -302,11 +285,7 @@ object FileCopyEngine {
                 FileOutputStream(tempFile).use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
             } ?: return false
 
-            var result = RcloneHelper.copyLocalFile(context, tempDir.absolutePath, name, dstFsSpec)
-            if (!result.success && RcloneHelper.isMissingRemoteError(result.message)) {
-                RcloneHelper.ensureRemote(context, remoteName, type, params)
-                result = RcloneHelper.copyLocalFile(context, tempDir.absolutePath, name, dstFsSpec)
-            }
+            val result = RcloneHelper.copyLocalFile(context, tempDir.absolutePath, name, dstFsSpec)
             if (!result.success) return false
             RcloneHelper.verifyFileExists(context, dstFsSpec, result.targetName)
         } finally {
@@ -384,11 +363,7 @@ object FileCopyEngine {
         val remoteName = RcloneHelper.remoteName(destination.id)
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, basePath)
 
-        var result = RcloneHelper.copyLocalFolder(context, srcRoot.absolutePath, srcRoot.name, dstFsSpec, move)
-        if (!result.success && RcloneHelper.isMissingRemoteError(result.message)) {
-            RcloneHelper.ensureRemote(context, remoteName, type, params)
-            result = RcloneHelper.copyLocalFolder(context, srcRoot.absolutePath, srcRoot.name, dstFsSpec, move)
-        }
+        val result = RcloneHelper.copyLocalFolder(context, srcRoot.absolutePath, srcRoot.name, dstFsSpec, move)
         if (!result.success) return FolderCopyResult(false, result.message)
 
         val verified = RcloneHelper.verifyFileExists(context, dstFsSpec, result.targetName)
