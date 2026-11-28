@@ -456,28 +456,27 @@ class MainActivity : AppCompatActivity() {
                         existing.sftpPort != candidate.sftpPort ||
                         existing.sftpUser != candidate.sftpUser ||
                         existing.sftpPassword != candidate.sftpPassword
-                    val pathChanged = existing.sftpRemotePath != candidate.sftpRemotePath
-                    if (connectionChanged || pathChanged) {
-                        Thread {
-                            val remoteName = RcloneHelper.remoteName(candidate.id)
-                            val (type, params, _) = FileCopyEngine.rcloneBackendInfo(candidate)!!
-                            val ensured = if (connectionChanged) {
-                                RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
-                            } else {
-                                RcloneHelper.ensureRemote(this, remoteName, type, params)
-                            }
-                            val result = if (ensured.success) {
-                                RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, candidate.sftpRemotePath ?: "/"))
-                            } else ensured
-                            runOnUiThread {
-                                Toast.makeText(
-                                    this,
-                                    if (result.success) "Подключение проверено" else "Проверка не удалась: ${result.message}",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }.start()
-                    }
+                    Thread {
+                        val remoteName = RcloneHelper.remoteName(candidate.id)
+                        val (type, params, _) = FileCopyEngine.rcloneBackendInfo(candidate)!!
+                        val ensured = if (connectionChanged) {
+                            RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
+                        } else {
+                            val existingRemote = RcloneHelper.ensureRemote(this, remoteName, type, params)
+                            if (existingRemote.success) existingRemote
+                            else RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
+                        }
+                        val result = if (ensured.success) {
+                            RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, candidate.sftpRemotePath ?: "/"))
+                        } else ensured
+                        runOnUiThread {
+                            Toast.makeText(
+                                this,
+                                if (result.success) "Подключение проверено" else "Проверка не удалась: ${result.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }.start()
                     return@setOnClickListener
                 }
 
@@ -568,28 +567,27 @@ class MainActivity : AppCompatActivity() {
 
                     val connectionChanged = existing.megaUser != candidate.megaUser ||
                         existing.megaPassword != candidate.megaPassword
-                    val pathChanged = existing.megaRemotePath != candidate.megaRemotePath
-                    if (connectionChanged || pathChanged) {
-                        Thread {
-                            val remoteName = RcloneHelper.remoteName(candidate.id)
-                            val (type, params, _) = FileCopyEngine.rcloneBackendInfo(candidate)!!
-                            val ensured = if (connectionChanged) {
-                                RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
-                            } else {
-                                RcloneHelper.ensureRemote(this, remoteName, type, params)
-                            }
-                            val result = if (ensured.success) {
-                                RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, candidate.megaRemotePath ?: ""))
-                            } else ensured
-                            runOnUiThread {
-                                Toast.makeText(
-                                    this,
-                                    if (result.success) "Подключение проверено" else "Проверка не удалась: ${result.message}",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }.start()
-                    }
+                    Thread {
+                        val remoteName = RcloneHelper.remoteName(candidate.id)
+                        val (type, params, _) = FileCopyEngine.rcloneBackendInfo(candidate)!!
+                        val ensured = if (connectionChanged) {
+                            RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
+                        } else {
+                            val existingRemote = RcloneHelper.ensureRemote(this, remoteName, type, params)
+                            if (existingRemote.success) existingRemote
+                            else RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
+                        }
+                        val result = if (ensured.success) {
+                            RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, candidate.megaRemotePath ?: ""))
+                        } else ensured
+                        runOnUiThread {
+                            Toast.makeText(
+                                this,
+                                if (result.success) "Подключение проверено" else "Проверка не удалась: ${result.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }.start()
                     return@setOnClickListener
                 }
 
