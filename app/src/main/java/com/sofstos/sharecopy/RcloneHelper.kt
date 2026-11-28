@@ -184,10 +184,14 @@ object RcloneHelper {
         // config/create и позволяет не запускать медленный config/create перед каждым
         // копированием. Если конфиг действительно потерян, первая операция сама
         // вернёт missing remote, после чего вызывающий код пересоздаст его.
-        if (remoteReadyFingerprint(context, name) == fingerprint) {
+        val configFileExists = java.io.File(context.filesDir, "rclone/rclone.conf").isFile
+        if (configFileExists && remoteReadyFingerprint(context, name) == fingerprint) {
             synchronized(createdRemotes) { createdRemotes[name] = fingerprint }
             Logger.log(context, "rclone", "remote '$name' переиспользован по постоянному маркеру")
             return RpcResult(true, null, "OK (переиспользован из маркера)")
+        }
+        if (!configFileExists && remoteReadyFingerprint(context, name) == fingerprint) {
+            Logger.log(context, "rclone", "маркер remote '$name' найден, но rclone.conf отсутствует — требуется восстановление")
         }
 
         val listed = call(context, "config/listremotes", log = false)

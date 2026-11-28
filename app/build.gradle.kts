@@ -11,8 +11,8 @@ android {
         applicationId = "com.sofstos.sharecopy"
         minSdk = 30
         targetSdk = 34
-        versionCode = 31
-        versionName = "2.16"
+        versionCode = 32
+        versionName = "2.17"
     }
 
     buildTypes {

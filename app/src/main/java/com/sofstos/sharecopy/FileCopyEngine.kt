@@ -224,6 +224,20 @@ object FileCopyEngine {
         val dstDir = if (!subfolderName.isNullOrBlank()) joinRemoteDir(basePath, sanitizeName(subfolderName)) else basePath
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, dstDir)
 
+        // Инициализируем remote ДО uniqueName/copyfile. Раньше приложение сначала
+        // выполняло stat/copyfile на отсутствующем remote, затем ещё раз повторяло
+        // copyfile и только после этого создавало конфиг — отсюда длинная подготовка
+        // и два заведомо неудачных сетевых запроса.
+        val remoteReady = RcloneHelper.ensureRemote(context, remoteName, type, params)
+        if (!remoteReady.success) {
+            return CopyResult(
+                files.size,
+                0,
+                emptyList(),
+                files.map { "${it.name} (${remoteReady.message})" }
+            )
+        }
+
         var succeeded = 0
         val errors = mutableListOf<String>()
         for ((index, file) in files.withIndex()) {
