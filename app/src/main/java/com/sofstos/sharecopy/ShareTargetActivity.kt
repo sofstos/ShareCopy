@@ -35,6 +35,7 @@ class ShareTargetActivity : AppCompatActivity() {
     private lateinit var recycler: RecyclerView
     private lateinit var checkMove: CheckBox
     private lateinit var checkSubfolder: CheckBox
+    private lateinit var checkTransferSound: CheckBox
     private lateinit var textStatus: TextView
     private var isRunning = false
     private var sourceAppLabelCached: String? = null
@@ -49,9 +50,11 @@ class ShareTargetActivity : AppCompatActivity() {
         recycler.layoutManager = LinearLayoutManager(this)
         checkMove = findViewById(R.id.checkMove)
         checkSubfolder = findViewById(R.id.checkSubfolder)
+        checkTransferSound = findViewById(R.id.checkTransferSound)
         textStatus = findViewById(R.id.textStatus)
         checkMove.isChecked = store.getLastMoveFlag()
         checkMove.setOnCheckedChangeListener { _, checked -> store.setLastMoveFlag(checked) }
+        checkTransferSound.isChecked = false
 
         Logger.log(
             this, "share",
@@ -244,7 +247,7 @@ class ShareTargetActivity : AppCompatActivity() {
             if (path != null) {
                 // Папка — источник уже реальный путь в файловой системе, content:// не участвует,
                 // стейджинг не нужен, можно сразу передать в сервис.
-                val intent = RcloneCopyService.buildFolderIntent(this, path, folderUseRoot, dest.id, move)
+                val intent = RcloneCopyService.buildFolderIntent(this, path, folderUseRoot, dest.id, move, soundEnabledForTransfer())
                 ContextCompat.startForegroundService(this, intent)
                 Toast.makeText(this, getString(R.string.toast_copy_started_background, opWord), Toast.LENGTH_LONG).show()
                 finish()
@@ -362,7 +365,8 @@ class ShareTargetActivity : AppCompatActivity() {
                 }
 
                 val intent = RcloneCopyService.buildStagedFilesIntent(
-                    this, stagingDir.absolutePath, stagedNames, dest.id, move, subfolder
+                    this, stagingDir.absolutePath, stagedNames, dest.id, move, subfolder,
+                    soundEnabledForTransfer()
                 )
                 ContextCompat.startForegroundService(this, intent)
 
@@ -375,4 +379,6 @@ class ShareTargetActivity : AppCompatActivity() {
             }
         }.start()
     }
+
+    private fun soundEnabledForTransfer(): Boolean = store.isSoundsEnabled() || checkTransferSound.isChecked
 }

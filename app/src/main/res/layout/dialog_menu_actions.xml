@@ -128,4 +128,16 @@
         android:textColor="@color/text_primary"
         android:textSize="15sp" />
 
+    <CheckBox
+        android:id="@+id/menuCheckSounds"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="14dp"
+        android:layout_margin="4dp"
+        android:focusable="true"
+        android:text="@string/menu_toggle_sounds"
+        android:textColor="@color/text_primary"
+        android:textSize="15sp" />
+
 </LinearLayout>

@@ -247,6 +247,10 @@ class MainActivity : AppCompatActivity() {
         checkVibration.isChecked = store.isVibrationEnabled()
         checkVibration.setOnCheckedChangeListener { _, checked -> store.setVibrationEnabled(checked) }
 
+        val checkSounds = view.findViewById<CheckBox>(R.id.menuCheckSounds)
+        checkSounds.isChecked = store.isSoundsEnabled()
+        checkSounds.setOnCheckedChangeListener { _, checked -> store.setSoundsEnabled(checked) }
+
         view.findViewById<TextView>(R.id.menuItemAddSaf).setOnClickListener {
             dialog.dismiss()
             safPickerLauncher.launch(null)

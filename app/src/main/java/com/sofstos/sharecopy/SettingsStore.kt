@@ -54,6 +54,10 @@ class SettingsStore(context: Context) {
     fun isVibrationEnabled(): Boolean = prefs.getBoolean(KEY_VIBRATION, true)
     fun setVibrationEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_VIBRATION, value).apply()
 
+    // Звуки результата через системный notification channel
+    fun isSoundsEnabled(): Boolean = prefs.getBoolean(KEY_SOUNDS, false)
+    fun setSoundsEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_SOUNDS, value).apply()
+
     // Фиксированный файловый менеджер для пункта "Открыть в фиксированном ФМ"
     fun getFixedFileManagerPackage(): String? = prefs.getString(KEY_FIXED_FM_PKG, null)
     fun getFixedFileManagerLabel(): String? = prefs.getString(KEY_FIXED_FM_LABEL, null)
@@ -72,6 +76,7 @@ class SettingsStore(context: Context) {
         private const val KEY_DESTINATIONS = "destinations"
         private const val KEY_LAST_MOVE = "last_move_flag"
         private const val KEY_VIBRATION = "vibration_enabled"
+        private const val KEY_SOUNDS = "sounds_enabled"
         private const val KEY_FIXED_FM_PKG = "fixed_fm_package"
         private const val KEY_FIXED_FM_LABEL = "fixed_fm_label"
         private const val KEY_LOG_FOLDER = "log_folder_path"

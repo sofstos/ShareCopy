@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -49,6 +51,7 @@ class RcloneCopyService : Service() {
 
         val destId = intent.getStringExtra(EXTRA_DEST_ID)
         val move = intent.getBooleanExtra(EXTRA_MOVE, false)
+        val soundEnabled = intent.getBooleanExtra(EXTRA_SOUND_ENABLED, SettingsStore(this).isSoundsEnabled())
         val dest = destId?.let { id -> SettingsStore(this).getDestinations().firstOrNull { it.id == id } }
         val opWord = getString(if (move) R.string.op_move else R.string.op_copy)
         val destName = dest?.name ?: "?"
@@ -79,7 +82,7 @@ class RcloneCopyService : Service() {
             if (success) VibrationHelper.success(applicationContext) else VibrationHelper.error(applicationContext)
 
             val manager = getSystemService(NotificationManager::class.java)
-            manager?.notify(resultNotifId, buildResultNotification(resultText))
+            manager?.notify(resultNotifId, buildResultNotification(resultText, success, soundEnabled))
 
             // Подготовленные временные файлы (для режима "файлы") больше не нужны — чистим кэш.
             stagingDirPath?.let { File(it).deleteRecursively() }
@@ -230,7 +233,46 @@ class RcloneCopyService : Service() {
                 ).apply { description = getString(R.string.notif_channel_desc) }
                 manager.createNotificationChannel(channel)
             }
+
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            createResultChannel(
+                manager, RESULT_SUCCESS_CHANNEL_ID, getString(R.string.notif_result_channel_name),
+                Uri.parse("android.resource://$packageName/raw/xp_notify3"), audioAttributes
+            )
+            createResultChannel(
+                manager, RESULT_ERROR_CHANNEL_ID, getString(R.string.notif_result_error_channel_name),
+                Uri.parse("android.resource://$packageName/raw/xp_error"), audioAttributes
+            )
+            if (manager.getNotificationChannel(RESULT_SILENT_CHANNEL_ID) == null) {
+                val silent = NotificationChannel(
+                    RESULT_SILENT_CHANNEL_ID,
+                    getString(R.string.notif_result_silent_channel_name),
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+                manager.createNotificationChannel(silent)
+            }
         }
+    }
+
+    private fun createResultChannel(
+        manager: NotificationManager,
+        id: String,
+        name: String,
+        sound: Uri,
+        audioAttributes: AudioAttributes
+    ) {
+        if (manager.getNotificationChannel(id) != null) return
+        val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = getString(R.string.notif_result_channel_desc)
+            setSound(sound, audioAttributes)
+        }
+        manager.createNotificationChannel(channel)
     }
 
     private fun buildProgressNotification(progress: CopyProgress): Notification {
@@ -268,8 +310,13 @@ class RcloneCopyService : Service() {
             .build()
     }
 
-    private fun buildResultNotification(text: String): Notification {
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun buildResultNotification(text: String, success: Boolean, soundEnabled: Boolean): Notification {
+        val channelId = when {
+            !soundEnabled -> RESULT_SILENT_CHANNEL_ID
+            success -> RESULT_SUCCESS_CHANNEL_ID
+            else -> RESULT_ERROR_CHANNEL_ID
+        }
+        return NotificationCompat.Builder(this, channelId)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -281,6 +328,9 @@ class RcloneCopyService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "sharecopy_network_copy"
+        private const val RESULT_SUCCESS_CHANNEL_ID = "sharecopy_result_success_v1"
+        private const val RESULT_ERROR_CHANNEL_ID = "sharecopy_result_error_v1"
+        private const val RESULT_SILENT_CHANNEL_ID = "sharecopy_result_silent_v1"
         private const val FOREGROUND_NOTIF_ID = 1000
 
         private const val EXTRA_DEST_ID = "destId"
@@ -291,6 +341,7 @@ class RcloneCopyService : Service() {
         private const val EXTRA_FOLDER_USE_ROOT = "folderUseRoot"
         private const val EXTRA_STAGING_DIR = "stagingDir"
         private const val EXTRA_FILE_NAMES = "fileNames"
+        private const val EXTRA_SOUND_ENABLED = "soundEnabled"
 
         /**
          * [stagingDirPath] — папка с уже подготовленными (прочитанными из content://) локальными
@@ -302,7 +353,8 @@ class RcloneCopyService : Service() {
             fileNames: List<String>,
             destId: String,
             move: Boolean,
-            subfolder: String?
+            subfolder: String?,
+            soundEnabled: Boolean = false
         ): Intent = Intent(context, RcloneCopyService::class.java).apply {
             putExtra(EXTRA_IS_FOLDER, false)
             putExtra(EXTRA_STAGING_DIR, stagingDirPath)
@@ -310,6 +362,7 @@ class RcloneCopyService : Service() {
             putExtra(EXTRA_DEST_ID, destId)
             putExtra(EXTRA_MOVE, move)
             putExtra(EXTRA_SUBFOLDER, subfolder)
+            putExtra(EXTRA_SOUND_ENABLED, soundEnabled)
         }
 
         fun buildFolderIntent(
@@ -317,13 +370,15 @@ class RcloneCopyService : Service() {
             folderPath: String,
             folderUseRoot: Boolean,
             destId: String,
-            move: Boolean
+            move: Boolean,
+            soundEnabled: Boolean = false
         ): Intent = Intent(context, RcloneCopyService::class.java).apply {
             putExtra(EXTRA_IS_FOLDER, true)
             putExtra(EXTRA_FOLDER_PATH, folderPath)
             putExtra(EXTRA_FOLDER_USE_ROOT, folderUseRoot)
             putExtra(EXTRA_DEST_ID, destId)
             putExtra(EXTRA_MOVE, move)
+            putExtra(EXTRA_SOUND_ENABLED, soundEnabled)
         }
     }
 }

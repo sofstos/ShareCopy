@@ -135,7 +135,9 @@ class FolderBrowserActivity : AppCompatActivity() {
         val opWord = getString(if (move) R.string.op_move else R.string.op_copy)
 
         if (dest.type == DestType.SFTP || dest.type == DestType.MEGA) {
-            val intent = RcloneCopyService.buildFolderIntent(this, sourcePath, sourceUseRoot, dest.id, move)
+            val intent = RcloneCopyService.buildFolderIntent(
+                this, sourcePath, sourceUseRoot, dest.id, move, SettingsStore(this).isSoundsEnabled()
+            )
             ContextCompat.startForegroundService(this, intent)
             Toast.makeText(this, getString(R.string.toast_copy_started_background, opWord), Toast.LENGTH_LONG).show()
             finish()

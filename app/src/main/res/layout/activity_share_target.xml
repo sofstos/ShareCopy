@@ -33,6 +33,16 @@
         android:textColor="@color/text_primary"
         android:textSize="13sp" />
 
+    <CheckBox
+        android:id="@+id/checkTransferSound"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:focusable="true"
+        android:text="@string/checkbox_transfer_sound"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerDestinations"
         android:layout_width="match_parent"

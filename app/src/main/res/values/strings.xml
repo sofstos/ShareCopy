@@ -73,6 +73,8 @@
     <string name="folder_result_fail">%1$s папки не удалось: %2$s</string>
 
     <string name="menu_toggle_vibration">Вибрация при результате</string>
+    <string name="menu_toggle_sounds">Звуки результата копирования</string>
+    <string name="checkbox_transfer_sound">Звук после этой передачи</string>
     <string name="menu_pick_file_manager">Фиксированный файловый менеджер</string>
     <string name="fixed_fm_not_set">не выбран</string>
     <string name="dialog_pick_file_manager_title">Выбери файловый менеджер</string>
@@ -100,6 +102,10 @@
 
     <string name="notif_channel_name">Копирование по сети</string>
     <string name="notif_channel_desc">Прогресс и результат копирования на SFTP/Mega</string>
+    <string name="notif_result_channel_name">Результат копирования со звуком</string>
+    <string name="notif_result_error_channel_name">Ошибка копирования со звуком</string>
+    <string name="notif_result_channel_desc">Звук успешного копирования или ошибки; громкость управляется Android</string>
+    <string name="notif_result_silent_channel_name">Результат копирования без звука</string>
     <string name="notif_progress_title">ShareCopy: %1$s</string>
     <string name="notif_progress_text">%1$s → «%2$s»…</string>
     <string name="notif_progress_current">Файл %1$d из %2$d: %3$s</string>
