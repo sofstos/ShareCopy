@@ -747,7 +747,7 @@ class MainActivity : AppCompatActivity() {
         }
         val name = EditText(this).apply {
             hint = "Название пути"
-            singleLine = true
+            isSingleLine = true
         }
         val path = EditText(this).apply {
             hint = when (instance.type) {
@@ -757,7 +757,7 @@ class MainActivity : AppCompatActivity() {
                 DestType.SAF -> "Выберите папку через систему"
             }
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            singleLine = true
+            isSingleLine = true
         }
         container.addView(name)
         if (instance.type != DestType.SAF) container.addView(path)
