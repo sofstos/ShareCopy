@@ -234,39 +234,62 @@ object RcloneHelper {
         return listed
     }
 
-    /** Проверяет маршруты параллельно, но выбирает успешный строго по порядку в настройках. */
-    fun selectSftpRoute(context: Context, destination: Destination): SftpRoute? {
+    data class SftpRouteCheck(
+        val route: SftpRoute,
+        val available: Boolean,
+        val elapsedMs: Long,
+        val message: String
+    )
+
+    /** Проверяет все SFTP-маршруты параллельно и возвращает отдельный результат каждого. */
+    fun checkSftpRoutes(context: Context, destination: Destination): List<SftpRouteCheck> {
         val routes = destination.effectiveSftpRoutes()
-        if (routes.isEmpty()) return null
+        if (routes.isEmpty()) return emptyList()
         val executor = java.util.concurrent.Executors.newFixedThreadPool(routes.size)
         val futures = routes.map { route ->
-            executor.submit<Boolean> {
+            executor.submit<SftpRouteCheck> {
+                val startedAt = System.nanoTime()
                 val info = FileCopyEngine.rcloneBackendInfo(destination, route)
-                if (info == null) return@submit false
+                if (info == null) {
+                    return@submit SftpRouteCheck(route, false, elapsedMs(startedAt), "не настроены параметры SFTP")
+                }
                 val (type, params, basePath) = info
                 val name = routeRemoteName(destination.id, route.id)
                 val ready = ensureRemote(context, name, type, params)
                 if (!ready.success) {
                     Logger.log(context, "rclone", "маршрут '${route.name}' недоступен: ${ready.message}")
-                    return@submit false
+                    return@submit SftpRouteCheck(route, false, elapsedMs(startedAt), ready.message)
                 }
                 val tested = testRemotePath(context, fsSpec(name, basePath))
                 if (!tested.success) {
                     Logger.log(context, "rclone", "маршрут '${route.name}' не прошёл проверку: ${tested.message}")
                 }
-                tested.success
+                SftpRouteCheck(route, tested.success, elapsedMs(startedAt), if (tested.success) "OK" else tested.message)
             }
         }
-        val available = futures.map { future ->
-            try { future.get() } catch (e: Exception) { false }
+        val results = futures.mapIndexed { index, future ->
+            try {
+                future.get()
+            } catch (e: Exception) {
+                SftpRouteCheck(routes[index], false, 0L, e.message ?: e.javaClass.simpleName)
+            }
         }
         executor.shutdown()
-        val selected = routes.indices.firstOrNull { available[it] }?.let { routes[it] }
+        return results
+    }
+
+    private fun elapsedMs(startedAt: Long): Long =
+        (System.nanoTime() - startedAt) / 1_000_000L
+
+    /** Проверяет маршруты параллельно, но выбирает успешный строго по порядку в настройках. */
+    fun selectSftpRoute(context: Context, destination: Destination): SftpRoute? {
+        val results = checkSftpRoutes(context, destination)
+        val selected = results.firstOrNull { it.available }?.route
         Logger.log(
             context,
             "rclone",
             "выбор SFTP-маршрута connection=${destination.name}: " +
-                routes.mapIndexed { index, route -> "${route.name}=${if (available[index]) "доступен" else "недоступен"}" }.joinToString(", ") +
+                results.joinToString(", ") { "${it.route.name}=${if (it.available) "доступен" else "недоступен"}(${it.elapsedMs}мс)" } +
                 " selected=${selected?.name ?: "нет"}"
         )
         return selected

@@ -728,26 +728,26 @@ class MainActivity : AppCompatActivity() {
     private fun testRemoteDestination(destination: Destination) {
         Toast.makeText(this, R.string.remote_test_started, Toast.LENGTH_SHORT).show()
         Thread {
+            if (destination.type == DestType.SFTP) {
+                val checks = try {
+                    RcloneHelper.checkSftpRoutes(this, destination)
+                } catch (e: Exception) {
+                    emptyList<RcloneHelper.SftpRouteCheck>()
+                }
+                runOnUiThread { showSftpRouteDiagnostics(destination, checks) }
+                return@Thread
+            }
             val result = try {
-                if (destination.type == DestType.SFTP) {
-                    val selected = RcloneHelper.selectSftpRoute(this, destination)
-                    if (selected != null) {
-                        RcloneHelper.RpcResult(true, null, "Выбран маршрут: ${selected.name}")
-                    } else {
-                        RcloneHelper.RpcResult(false, null, "Ни один SFTP-маршрут недоступен")
-                    }
+                val info = FileCopyEngine.rcloneBackendInfo(destination)
+                if (info == null) {
+                    RcloneHelper.RpcResult(false, null, "не настроены параметры подключения")
                 } else {
-                    val info = FileCopyEngine.rcloneBackendInfo(destination)
-                    if (info == null) {
-                        RcloneHelper.RpcResult(false, null, "не настроены параметры подключения")
-                    } else {
-                        val (type, params, basePath) = info
-                        val remoteName = RcloneHelper.remoteName(destination.id)
-                        val ensured = RcloneHelper.ensureRemote(this, remoteName, type, params)
-                        if (ensured.success) {
-                            RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, basePath))
-                        } else ensured
-                    }
+                    val (type, params, basePath) = info
+                    val remoteName = RcloneHelper.remoteName(destination.id)
+                    val ensured = RcloneHelper.ensureRemote(this, remoteName, type, params)
+                    if (ensured.success) {
+                        RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, basePath))
+                    } else ensured
                 }
             } catch (e: Exception) {
                 RcloneHelper.RpcResult(false, null, e.message ?: e.javaClass.simpleName)
@@ -769,6 +769,43 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    private fun showSftpRouteDiagnostics(
+        destination: Destination,
+        checks: List<RcloneHelper.SftpRouteCheck>
+    ) {
+        if (checks.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Маршруты SFTP — ${destination.name}")
+                .setMessage("Маршруты не настроены")
+                .setPositiveButton(R.string.btn_close, null)
+                .show()
+            return
+        }
+        val selectedIndex = checks.indexOfFirst { it.available }
+        val text = buildString {
+            append("Проверка выполнялась параллельно. Приоритет — сверху вниз.\n\n")
+            checks.forEachIndexed { index, check ->
+                val state = if (check.available) "ДОСТУПЕН" else "ОШИБКА"
+                append("${index + 1}. ${check.route.name}: $state\n")
+                append("   ${check.route.host}:${check.route.port}, ${check.elapsedMs} мс\n")
+                if (check.route.socks5Enabled) {
+                    append("   SOCKS5: ${check.route.socks5Host}:${check.route.socks5Port}\n")
+                } else {
+                    append("   SOCKS5: выключен\n")
+                }
+                if (!check.available) append("   Причина: ${check.message}\n")
+                if (index == selectedIndex) append("   Выбран для передачи\n")
+                append("\n")
+            }
+            if (selectedIndex < 0) append("Нет доступного маршрута.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Маршруты SFTP — ${destination.name}")
+            .setMessage(text)
+            .setPositiveButton(R.string.btn_close, null)
+            .show()
     }
 
     private fun openInSystem(dest: Destination) {
