@@ -127,4 +127,11 @@
     <string name="hint_log_folder_path">Путь (например /storage/emulated/0/ShareCopyLogs)</string>
     <string name="log_folder_not_set">не задана</string>
     <string name="btn_disable">Отключить</string>
+
+    <string name="remote_browser_title">Файловый браузер</string>
+    <string name="btn_refresh">Обновить</string>
+    <string name="btn_select_remote_folder">Выбрать папку</string>
+    <string name="remote_browser_loading">Загрузка содержимого…</string>
+    <string name="remote_browser_empty">Папка пуста или содержимое недоступно</string>
+    <string name="remote_browser_error">Не удалось прочитать папку: %1$s</string>
 </resources>

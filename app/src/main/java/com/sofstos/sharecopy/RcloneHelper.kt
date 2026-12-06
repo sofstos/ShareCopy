@@ -40,6 +40,12 @@ import java.util.concurrent.TimeUnit
  */
 object RcloneHelper {
 
+    data class RemoteEntry(
+        val name: String,
+        val isDirectory: Boolean,
+        val size: Long = 0L
+    )
+
     @Volatile private var initialized = false
     private val configRpcLock = Any()
     private const val CALL_TIMEOUT_MS = 10 * 60_000L
@@ -343,6 +349,30 @@ object RcloneHelper {
             item.optString("Name").takeIf { it.isNotBlank() }?.let { names.add(it) }
         }
         return names
+    }
+
+    /** Нерекурсивный список файлов и каталогов для удалённого файлового браузера. */
+    fun listRemoteEntries(context: Context, fsSpec: String): List<RemoteEntry> {
+        val body = JSONObject().apply {
+            put("fs", fsSpec)
+            put("remote", "")
+            put("opt", JSONObject().put("recurse", false))
+        }
+        val result = call(context, "operations/list", body)
+        if (!result.success || result.json == null) return emptyList()
+        val list = result.json.optJSONArray("list") ?: return emptyList()
+        val entries = mutableListOf<RemoteEntry>()
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val name = item.optString("Name").ifBlank { item.optString("name") }
+            if (name.isBlank()) continue
+            entries += RemoteEntry(
+                name = name,
+                isDirectory = item.optBoolean("IsDir", item.optBoolean("isDir", false)),
+                size = item.optLong("Size", item.optLong("size", 0L))
+            )
+        }
+        return entries.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
     }
 
     /**

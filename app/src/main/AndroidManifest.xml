@@ -84,6 +84,12 @@
             android:exported="false"
             android:theme="@style/Theme.ShareCopy" />
 
+        <!-- Удалённый файловый браузер SFTP/Mega, запускается только из ShareTargetActivity -->
+        <activity
+            android:name=".RemoteBrowserActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ShareCopy" />
+
         <!-- Экран-приёмник, который появляется в системном меню "Поделиться" -->
         <activity
             android:name=".ShareTargetActivity"

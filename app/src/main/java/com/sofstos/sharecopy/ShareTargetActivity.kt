@@ -11,6 +11,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -20,6 +21,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 class ShareTargetActivity : AppCompatActivity() {
 
@@ -39,6 +41,19 @@ class ShareTargetActivity : AppCompatActivity() {
     private lateinit var textStatus: TextView
     private var isRunning = false
     private var sourceAppLabelCached: String? = null
+    private var pendingRemoteBrowseDestination: Destination? = null
+
+    private val remoteBrowserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val source = pendingRemoteBrowseDestination
+        pendingRemoteBrowseDestination = null
+        if (result.resultCode != RESULT_OK || source == null) return@registerForActivityResult
+        val selectedPath = result.data?.getStringExtra(RemoteBrowserActivity.EXTRA_SELECTED_PATH)
+            ?: return@registerForActivityResult
+        val destination = saveBrowsedDestination(source, selectedPath)
+        if (!isRunning) startCopy(destination, checkMove.isChecked)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -230,11 +245,57 @@ class ShareTargetActivity : AppCompatActivity() {
         }
 
         val adapter = InstancePickerAdapter(instances, onDestinationClick = { dest ->
-            if (!isRunning) startCopy(dest, checkMove.isChecked)
+            if (dest.id == "${dest.instanceId}-base") {
+                openRemoteBrowser(dest)
+            } else if (!isRunning) {
+                startCopy(dest, checkMove.isChecked)
+            }
         })
         recycler.adapter = adapter
         recycler.post { recycler.getChildAt(0)?.requestFocus() }
     }
+
+    private fun openRemoteBrowser(destination: Destination) {
+        if (isRunning) return
+        pendingRemoteBrowseDestination = destination
+        remoteBrowserLauncher.launch(Intent(this, RemoteBrowserActivity::class.java).apply {
+            putExtra(RemoteBrowserActivity.EXTRA_INSTANCE_ID, destination.instanceId)
+            putExtra(
+                RemoteBrowserActivity.EXTRA_START_PATH,
+                if (destination.type == DestType.SFTP) destination.sftpRemotePath
+                else destination.megaRemotePath
+            )
+        })
+    }
+
+    /** Возвращает существующий дочерний путь либо добавляет его к тому же инстансу. */
+    private fun saveBrowsedDestination(source: Destination, selectedPath: String): Destination {
+        val normalized = if (source.type == DestType.SFTP) {
+            if (selectedPath.isBlank()) "/" else "/${selectedPath.trim('/')}"
+        } else {
+            selectedPath.trim('/')
+        }
+        val existing = store.getDestinations().firstOrNull { candidate ->
+            candidate.instanceId == source.instanceId && when (source.type) {
+                DestType.SFTP -> candidate.sftpRemotePath?.let { normalizeRemotePath(it, true) } == normalized
+                DestType.MEGA -> candidate.megaRemotePath?.let { normalizeRemotePath(it, false) } == normalized
+                else -> false
+            }
+        }
+        if (existing != null) return existing
+
+        val label = normalized.trim('/').substringAfterLast('/').ifBlank { "Корень" }
+        val child = if (source.type == DestType.SFTP) {
+            source.copy(id = UUID.randomUUID().toString(), name = label, sftpRemotePath = normalized)
+        } else {
+            source.copy(id = UUID.randomUUID().toString(), name = label, megaRemotePath = normalized)
+        }
+        store.addDestination(child)
+        return child
+    }
+
+    private fun normalizeRemotePath(value: String, absolute: Boolean): String =
+        if (absolute) "/${value.trim('/')}".let { if (it == "/") "/" else it } else value.trim('/')
 
     private fun startCopy(dest: Destination, move: Boolean) {
         val opWord = getString(if (move) R.string.op_move else R.string.op_copy)
