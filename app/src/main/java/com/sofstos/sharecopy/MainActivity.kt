@@ -22,7 +22,7 @@ import androidx.recyclerview.widget.RecyclerView
 class MainActivity : AppCompatActivity() {
 
     private lateinit var store: SettingsStore
-    private lateinit var adapter: DestinationAdapter
+    private lateinit var adapter: InstanceAdapter
     private lateinit var recycler: RecyclerView
     private lateinit var copyProgressPanel: View
     private lateinit var copyProgressText: TextView
@@ -83,10 +83,10 @@ class MainActivity : AppCompatActivity() {
         copyProgressBar = findViewById(R.id.copyProgressBar)
         copyProgressPanel.setOnClickListener { showCopyDetailsDialog() }
         recycler.layoutManager = LinearLayoutManager(this)
-        adapter = DestinationAdapter(
-            store.getDestinations(),
-            onClick = { dest -> editDestination(dest) },
-            onLongClick = { dest -> showDestinationActionsMenu(dest); true }
+        adapter = InstanceAdapter(
+            store.getInstances().toMutableList(),
+            onClick = { instance -> editDestination(instance.primary) },
+            onLongClick = { instance -> showDestinationActionsMenu(instance.primary); true }
         )
         recycler.adapter = adapter
 
@@ -223,7 +223,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshList() {
-        val list = store.getDestinations()
+        val list = store.getInstances()
         adapter.updateItems(list)
         findViewById<android.widget.TextView>(R.id.textEmpty).visibility =
             if (list.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
@@ -419,7 +419,7 @@ class MainActivity : AppCompatActivity() {
                     val info = FileCopyEngine.rcloneBackendInfo(destination, route)
                     if (info == null) return@submit false to "${route.name}: не настроены параметры SFTP"
                     val (type, params, basePath) = info
-                    val remote = RcloneHelper.routeRemoteName(destination.id, route.id)
+                    val remote = RcloneHelper.routeRemoteName(destination.instanceId, route.id)
                     val prepared = if (forceAll) {
                         RcloneHelper.createOrReplaceRemote(this, remote, type, params, force = true)
                     } else {
@@ -555,7 +555,9 @@ class MainActivity : AppCompatActivity() {
                 val name = editName.text.toString().trim().ifBlank { "$user@${first.host}" }
                 val candidate = (existing ?: Destination(name = name, type = DestType.SFTP)).copy(
                     name = name, type = DestType.SFTP, sftpHost = first.host, sftpPort = first.port,
-                    sftpUser = user, sftpPassword = password, sftpRemotePath = remotePath, sftpRoutes = routes
+                    sftpUser = user, sftpPassword = password, sftpRemotePath = remotePath,
+                    sftpBasePath = existing?.sftpBasePath ?: remotePath,
+                    sftpRoutes = routes
                 )
                 saveButton.isEnabled = false
                 dialog.setCancelable(false)
@@ -625,7 +627,8 @@ class MainActivity : AppCompatActivity() {
                     type = DestType.MEGA,
                     megaUser = user,
                     megaPassword = password,
-                    megaRemotePath = remotePath
+                    megaRemotePath = remotePath,
+                    megaBasePath = existing?.megaBasePath ?: remotePath
                 )
 
                 if (existing != null) {
@@ -637,7 +640,7 @@ class MainActivity : AppCompatActivity() {
                     val connectionChanged = existing.megaUser != candidate.megaUser ||
                         existing.megaPassword != candidate.megaPassword
                     Thread {
-                        val remoteName = RcloneHelper.remoteName(candidate.id)
+                        val remoteName = RcloneHelper.remoteName(candidate.instanceId)
                         val (type, params, _) = FileCopyEngine.rcloneBackendInfo(candidate)!!
                         val ensured = if (connectionChanged) {
                             RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
@@ -664,7 +667,7 @@ class MainActivity : AppCompatActivity() {
                 dialog.setCancelable(false)
                 dialog.setTitle(getString(R.string.dialog_add_mega_title) + " — " + getString(R.string.mega_testing))
                 Thread {
-                    val remoteName = RcloneHelper.remoteName(candidate.id)
+                    val remoteName = RcloneHelper.remoteName(candidate.instanceId)
                     val (type, params, _) = FileCopyEngine.rcloneBackendInfo(candidate)!!
                     val ensured = RcloneHelper.createOrReplaceRemote(this, remoteName, type, params, force = true)
                     val testResult = if (ensured.success) RcloneHelper.testRemotePath(this, "$remoteName:$remotePath") else ensured
@@ -698,6 +701,13 @@ class MainActivity : AppCompatActivity() {
         val openSystemView = view.findViewById<TextView>(R.id.actionOpenSystem)
         val openFixedFmView = view.findViewById<TextView>(R.id.actionOpenFixedFm)
         val testRemoteView = view.findViewById<TextView>(R.id.actionTestRemote)
+        val addPathView = view.findViewById<TextView>(R.id.actionAddPath)
+
+        if (dest.type == DestType.SAF) addPathView.visibility = View.GONE
+        addPathView.setOnClickListener {
+            dialog.dismiss()
+            store.getInstance(dest.instanceId)?.let { showAddPathDialog(it) }
+        }
 
         if (canOpenLocally) {
             openSystemView.setOnClickListener {
@@ -729,6 +739,77 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** Добавляет только отображаемый путь, переиспользуя параметры существующего инстанса. */
+    private fun showAddPathDialog(instance: DestinationInstance) {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(8, 0, 8, 0)
+        }
+        val name = EditText(this).apply {
+            hint = "Название пути"
+            singleLine = true
+        }
+        val path = EditText(this).apply {
+            hint = when (instance.type) {
+                DestType.SFTP -> "Удалённый путь, например /home/user/Documents"
+                DestType.MEGA -> "Путь в Mega, например Documents"
+                DestType.MANUAL -> "Локальный путь"
+                DestType.SAF -> "Выберите папку через систему"
+            }
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            singleLine = true
+        }
+        container.addView(name)
+        if (instance.type != DestType.SAF) container.addView(path)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Новый путь: ${instance.name}")
+            .setView(container)
+            .setPositiveButton(R.string.btn_save, null)
+            .setNegativeButton(R.string.btn_cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val rawPath = path.text.toString().trim()
+                if (rawPath.isBlank() && instance.type != DestType.SAF) {
+                    Toast.makeText(this, "Укажи путь назначения", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val pathName = name.text.toString().trim().ifBlank { rawPath }
+                val source = instance.primary
+                val newDestination = when (instance.type) {
+                    DestType.SFTP -> source.copy(
+                        id = java.util.UUID.randomUUID().toString(),
+                        name = pathName,
+                        sftpRemotePath = rawPath,
+                        instanceId = instance.id
+                    )
+                    DestType.MEGA -> source.copy(
+                        id = java.util.UUID.randomUUID().toString(),
+                        name = pathName,
+                        megaRemotePath = rawPath,
+                        instanceId = instance.id
+                    )
+                    DestType.MANUAL -> source.copy(
+                        id = java.util.UUID.randomUUID().toString(),
+                        name = pathName,
+                        path = rawPath,
+                        instanceId = instance.id
+                    )
+                    DestType.SAF -> source.copy(
+                        id = java.util.UUID.randomUUID().toString(),
+                        name = pathName.ifBlank { "Путь ${instance.paths.size + 1}" },
+                        instanceId = instance.id
+                    )
+                }
+                store.addDestination(newDestination)
+                refreshList()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
     private fun testRemoteDestination(destination: Destination) {
         Toast.makeText(this, R.string.remote_test_started, Toast.LENGTH_SHORT).show()
         Thread {
@@ -747,7 +828,7 @@ class MainActivity : AppCompatActivity() {
                     RcloneHelper.RpcResult(false, null, "не настроены параметры подключения")
                 } else {
                     val (type, params, basePath) = info
-                    val remoteName = RcloneHelper.remoteName(destination.id)
+                    val remoteName = RcloneHelper.remoteName(destination.instanceId)
                     val ensured = RcloneHelper.ensureRemote(this, remoteName, type, params)
                     if (ensured.success) {
                         RcloneHelper.testRemotePath(this, RcloneHelper.fsSpec(remoteName, basePath))

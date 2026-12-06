@@ -58,6 +58,8 @@ data class SftpRoute(
 
 data class Destination(
     val id: String = UUID.randomUUID().toString(),
+    // Общий идентификатор инстанса подключения. Для старых записей равен id.
+    val instanceId: String = id,
     val name: String,
     val type: DestType,
     // Для SAF: content:// URI дерева каталога (persistable permission)
@@ -72,12 +74,15 @@ data class Destination(
     val sftpUser: String? = null,
     val sftpPassword: String? = null,
     val sftpRemotePath: String? = null,
+    // Неизменная начальная папка SFTP-инстанса для файлового браузера.
+    val sftpBasePath: String? = null,
     // Новая модель: общий SFTP login и список маршрутов host:port + SOCKS5.
     val sftpRoutes: List<SftpRoute> = emptyList(),
     // Для MEGA (через rclone): email + пароль аккаунта
     val megaUser: String? = null,
     val megaPassword: String? = null,
-    val megaRemotePath: String? = null
+    val megaRemotePath: String? = null,
+    val megaBasePath: String? = null
 ) {
     /** Возвращает новую модель маршрутов, включая миграцию старого одиночного host:port. */
     fun effectiveSftpRoutes(): List<SftpRoute> {
@@ -96,6 +101,7 @@ data class Destination(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
+        put("instanceId", instanceId)
         put("name", name)
         put("type", type.name)
         put("treeUri", treeUri ?: JSONObject.NULL)
@@ -106,10 +112,12 @@ data class Destination(
         put("sftpUser", sftpUser ?: JSONObject.NULL)
         put("sftpPassword", sftpPassword ?: JSONObject.NULL)
         put("sftpRemotePath", sftpRemotePath ?: JSONObject.NULL)
+        put("sftpBasePath", sftpBasePath ?: JSONObject.NULL)
         put("sftpRoutes", JSONArray().apply { sftpRoutes.forEach { put(it.toJson()) } })
         put("megaUser", megaUser ?: JSONObject.NULL)
         put("megaPassword", megaPassword ?: JSONObject.NULL)
         put("megaRemotePath", megaRemotePath ?: JSONObject.NULL)
+        put("megaBasePath", megaBasePath ?: JSONObject.NULL)
     }
 
     companion object {
@@ -123,6 +131,7 @@ data class Destination(
             }
             return Destination(
                 id = o.getString("id"),
+                instanceId = o.optString("instanceId").ifBlank { o.getString("id") },
                 name = o.getString("name"),
                 type = DestType.valueOf(o.getString("type")),
                 treeUri = if (o.isNull("treeUri")) null else o.getString("treeUri"),
@@ -133,10 +142,12 @@ data class Destination(
                 sftpUser = if (o.isNull("sftpUser")) null else o.optString("sftpUser"),
                 sftpPassword = if (o.isNull("sftpPassword")) null else o.optString("sftpPassword"),
                 sftpRemotePath = if (o.isNull("sftpRemotePath")) null else o.optString("sftpRemotePath"),
+                sftpBasePath = if (!o.has("sftpBasePath") || o.isNull("sftpBasePath")) null else o.optString("sftpBasePath"),
                 sftpRoutes = routes,
                 megaUser = if (!o.has("megaUser") || o.isNull("megaUser")) null else o.optString("megaUser"),
                 megaPassword = if (!o.has("megaPassword") || o.isNull("megaPassword")) null else o.optString("megaPassword"),
-                megaRemotePath = if (!o.has("megaRemotePath") || o.isNull("megaRemotePath")) null else o.optString("megaRemotePath")
+                megaRemotePath = if (!o.has("megaRemotePath") || o.isNull("megaRemotePath")) null else o.optString("megaRemotePath"),
+                megaBasePath = if (!o.has("megaBasePath") || o.isNull("megaBasePath")) null else o.optString("megaBasePath")
             )
         }
     }

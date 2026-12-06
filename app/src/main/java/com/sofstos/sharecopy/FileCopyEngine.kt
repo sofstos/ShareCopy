@@ -230,9 +230,9 @@ object FileCopyEngine {
         // в момент сохранения этой папки назначения в настройках. Передача не имеет права
         // создавать или пересоздавать remote: она только проверяет готовую секцию.
         val remoteName = if (destination.type == DestType.SFTP && selectedRoute != null) {
-            RcloneHelper.routeRemoteName(destination.id, selectedRoute.id)
+            RcloneHelper.routeRemoteName(destination.instanceId, selectedRoute.id)
         } else {
-            RcloneHelper.remoteName(destination.id)
+            RcloneHelper.remoteName(destination.instanceId)
         }
         val dstDir = if (!subfolderName.isNullOrBlank()) joinRemoteDir(basePath, sanitizeName(subfolderName)) else basePath
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, dstDir)
@@ -289,9 +289,9 @@ object FileCopyEngine {
         val (type, params, basePath) = rcloneBackendInfo(destination) ?: return false
         val route = destination.effectiveSftpRoutes().firstOrNull()
         val remoteName = if (destination.type == DestType.SFTP && route != null) {
-            RcloneHelper.routeRemoteName(destination.id, route.id)
+            RcloneHelper.routeRemoteName(destination.instanceId, route.id)
         } else {
-            RcloneHelper.remoteName(destination.id)
+            RcloneHelper.remoteName(destination.instanceId)
         }
         val dstDir = if (!subfolderName.isNullOrBlank()) joinRemoteDir(basePath, sanitizeName(subfolderName)) else basePath
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, dstDir)
@@ -388,9 +388,9 @@ object FileCopyEngine {
         val (type, params, basePath) = backendInfo
             ?: return FolderCopyResult(false, "Не настроены параметры подключения")
         val remoteName = if (destination.type == DestType.SFTP && route != null) {
-            RcloneHelper.routeRemoteName(destination.id, route.id)
+            RcloneHelper.routeRemoteName(destination.instanceId, route.id)
         } else {
-            RcloneHelper.remoteName(destination.id)
+            RcloneHelper.remoteName(destination.instanceId)
         }
         val dstFsSpec = RcloneHelper.fsSpec(remoteName, basePath)
 

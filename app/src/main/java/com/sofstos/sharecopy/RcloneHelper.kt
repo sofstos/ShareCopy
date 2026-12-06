@@ -254,7 +254,7 @@ object RcloneHelper {
                     return@submit SftpRouteCheck(route, false, elapsedMs(startedAt), "не настроены параметры SFTP")
                 }
                 val (type, params, basePath) = info
-                val name = routeRemoteName(destination.id, route.id)
+                val name = routeRemoteName(destination.instanceId, route.id)
                 val ready = ensureRemote(context, name, type, params)
                 if (!ready.success) {
                     Logger.log(context, "rclone", "маршрут '${route.name}' недоступен: ${ready.message}")
@@ -305,12 +305,12 @@ object RcloneHelper {
                     for (route in destination.effectiveSftpRoutes()) {
                         val info = FileCopyEngine.rcloneBackendInfo(destination, route) ?: continue
                         val (type, params, _) = info
-                        ensureRemote(context, routeRemoteName(destination.id, route.id), type, params)
+                        ensureRemote(context, routeRemoteName(destination.instanceId, route.id), type, params)
                     }
                 } else {
                     val info = FileCopyEngine.rcloneBackendInfo(destination) ?: continue
                     val (type, params, _) = info
-                    ensureRemote(context, remoteName(destination.id), type, params)
+                    ensureRemote(context, remoteName(destination.instanceId), type, params)
                 }
             } catch (e: Exception) {
                 Logger.log(context, "rclone", "не удалось восстановить remote '${destination.name}': ${e.message}")

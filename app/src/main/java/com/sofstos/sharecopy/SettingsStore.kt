@@ -23,6 +23,21 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_DESTINATIONS, arr.toString()).apply()
     }
 
+    /** Группирует пути по instanceId, сохраняя порядок первого появления. */
+    fun getInstances(): List<DestinationInstance> {
+        val grouped = LinkedHashMap<String, MutableList<Destination>>()
+        getDestinations().forEach { destination ->
+            grouped.getOrPut(destination.instanceId) { mutableListOf() }.add(destination)
+        }
+        return grouped.values.map { paths ->
+            val primary = paths.first()
+            DestinationInstance(primary.instanceId, primary.name, primary.type, paths.toList())
+        }
+    }
+
+    fun getInstance(instanceId: String): DestinationInstance? =
+        getInstances().firstOrNull { it.id == instanceId }
+
     fun addDestination(d: Destination) {
         val list = getDestinations()
         list.add(d)

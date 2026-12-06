@@ -222,14 +222,14 @@ class ShareTargetActivity : AppCompatActivity() {
     }
 
     private fun showDestinationPicker() {
-        val destinations = store.getDestinations()
-        if (destinations.isEmpty()) {
+        val instances = store.getInstances()
+        if (instances.isEmpty()) {
             Toast.makeText(this, R.string.error_no_destinations, Toast.LENGTH_LONG).show()
             finish()
             return
         }
 
-        val adapter = DestinationAdapter(destinations, onClick = { dest ->
+        val adapter = InstancePickerAdapter(instances, onDestinationClick = { dest ->
             if (!isRunning) startCopy(dest, checkMove.isChecked)
         })
         recycler.adapter = adapter
